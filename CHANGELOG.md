@@ -6,6 +6,8 @@ To release: `scripts/version.sh --release` turns **Unreleased** into a dated sec
 
 ## [Unreleased]
 
+## [0.1.83] - 2026-12-02
+
 ### Added
 
 - Control registered Services from the bundled `bunode` CLI or a local stdio MCP client: list Projects, check status and ports, start, stop, restart, and read a Run’s recent logs.
@@ -48,6 +50,7 @@ The first release.
 - App icon in light and dark.
 - The app menu bar, with About Bunode, while the Settings window is open.
 
-[Unreleased]: https://github.com/imal1/bunode/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/imal1/bunode/compare/v0.1.83...HEAD
+[0.1.83]: https://github.com/imal1/bunode/releases/tag/v0.1.83
 [0.1.1]: https://github.com/imal1/bunode/releases/tag/v0.1.1
 [0.1.0]: https://github.com/imal1/bunode/releases/tag/v0.1.0
