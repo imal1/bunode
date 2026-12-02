@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/bunode-core",
+    "crates/bunode-control",
     "crates/bunode-ffi",
     "crates/bunode-runner",
     "crates/uniffi-bindgen",

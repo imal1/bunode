@@ -210,7 +210,8 @@ pub struct ServiceState {
 
 /// Why a Run ended (requirements §3.8): Bunode tells a Stop by the user
 /// apart from a crash and from Bunode quitting.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum RunEnd {
     StoppedByUser,
     BunodeQuit,
@@ -221,7 +222,8 @@ pub enum RunEnd {
 }
 
 /// Where a Service's Run is in its life (design-handoff §5.1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum RunStatus {
     /// No Run, or the last one ended normally or was stopped.
     Stopped,
@@ -288,7 +290,7 @@ impl From<PortConflict> for StartOutcome {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct PortConflictOwner {
     pub pid: u32,
     pub command: String,

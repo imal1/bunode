@@ -15,6 +15,7 @@ publish.workspace = true
 crate-type = ["lib", "staticlib"]
 
 [dependencies]
+bunode-control = { path = "../bunode-control" }
 bunode-core.workspace = true
 uniffi.workspace = true
 thiserror = "2"

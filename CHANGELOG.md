@@ -8,6 +8,8 @@ To release: `scripts/version.sh --release` turns **Unreleased** into a dated sec
 
 ### Added
 
+- Control registered Services from the bundled `bunode` CLI or a local stdio MCP client: list Projects, check status and ports, start, stop, restart, and read a Run’s recent logs.
+
 - Open at login in Settings › General: macOS opens Bunode in the menu bar when you log in. Off until you turn it on.
 - Start with Bunode on each Service: the Service gets a Run every time Bunode opens, whether you opened it or macOS did. A Service whose port is taken or whose command can't start says so on its own row, and the others still start.
 

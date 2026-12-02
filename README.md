@@ -80,6 +80,22 @@ A **Project** is a folder you register. A **Service** is something in it you run
 4. **Add a Service.** Open the menu bar popover, click **Add Service** and choose a script such as `dev`.
 5. **Start it.** Hover its row and click ▶. The port shows up as soon as the server listens on it.
 
+## CLI and MCP
+
+The app includes one executable for terminals and local MCP clients. With Bunode in Applications, add its helper directory to your shell's PATH:
+
+```sh
+export PATH="/Applications/Bunode.app/Contents/Helpers:$PATH"
+bunode projects
+bunode services --project shop
+bunode start web --project shop
+bunode logs web --project shop --lines 100
+```
+
+Commands return JSON. Inside a registered project or its subdirectories you can omit `--project`. Use a project's absolute directory to resolve duplicate names. Use the service list's `id:NUMBER` selector when multiple services match. `status`, `restart` and `stop` accept the same target as `start`. Start and restart observe the Run for up to five seconds after launch and return its actual state and listening ports. Logs default to the last 50 lines of the most recent Run.
+
+For a local stdio MCP client, set **command** to `/Applications/Bunode.app/Contents/Helpers/bunode` and **args** to `["mcp"]`. The client can discover projects and explicitly select a project for service operations. Both entry points open Bunode in the background on demand. Runs remain visible in the menu bar after the client disconnects and stop when Bunode quits.
+
 ## FAQ
 
 <details>

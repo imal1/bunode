@@ -390,7 +390,8 @@ pub struct CoreOptions {
 
 #[derive(uniffi::Object)]
 pub struct BunodeCore {
-    supervisor: bunode_core::Supervisor,
+    supervisor: Arc<bunode_core::Supervisor>,
+    control: std::sync::Mutex<Option<bunode_control::Server>>,
 }
 
 #[uniffi::export]
@@ -402,7 +403,25 @@ impl BunodeCore {
         supervisor_options.diagnostics_dir = options.diagnostics_dir.map(PathBuf::from);
         let supervisor =
             bunode_core::Supervisor::new(supervisor_options, Arc::new(ListenerAdapter(listener)));
-        Arc::new(BunodeCore { supervisor })
+        Arc::new(BunodeCore {
+            supervisor: Arc::new(supervisor),
+            control: Default::default(),
+        })
+    }
+
+    /// Begin accepting requests on the menu bar app's existing Supervisor.
+    pub fn enable_control(&self, directory: Option<String>) -> Option<String> {
+        let directory = directory
+            .map(PathBuf::from)
+            .unwrap_or_else(bunode_control::default_directory);
+        let mut control = self.control.lock().unwrap_or_else(|e| e.into_inner());
+        if control.is_none() {
+            match bunode_control::Server::bind(&directory, self.supervisor.clone()) {
+                Ok(server) => *control = Some(server),
+                Err(e) => return Some(e.to_string()),
+            }
+        }
+        None
     }
 
     pub fn snapshot(&self) -> Snapshot {

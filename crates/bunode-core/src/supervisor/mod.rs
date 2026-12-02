@@ -152,6 +152,8 @@ struct EnvironmentInfo {
     tools_lookup: u64,
 }
 
+type RestartReply = mpsc::Sender<std::result::Result<StartOutcome, String>>;
+
 struct RunEntry {
     run_number: u64,
     status: RunStatus,
@@ -164,7 +166,7 @@ struct RunEntry {
     /// for the last lines to reach the disk; the next Run replaces it.
     file: Option<RunLogWriter>,
     /// Restart: start a new Run as soon as this one is over.
-    restart_after: bool,
+    restart_after: Option<Vec<RestartReply>>,
     /// Delete the Service as soon as this Run is over.
     delete_after: bool,
     /// The Service's settings changed while this Run was live.
@@ -430,7 +432,7 @@ impl Supervisor {
             count += 1;
             run.quitting = true;
             run.stop_requested = true;
-            run.restart_after = false;
+            run.restart_after = None;
             if let Some(control) = &run.control {
                 let _ = control.send(Control::Stop);
             }
@@ -813,7 +815,7 @@ impl Supervisor {
             {
                 waiting = true;
                 run.delete_after = true;
-                run.restart_after = false;
+                run.restart_after = None;
                 run.stop_requested = true;
                 if let Some(control) = &run.control {
                     let _ = control.send(Control::Stop);
@@ -969,7 +971,7 @@ impl Supervisor {
             && run.status.is_live()
         {
             run.delete_after = true;
-            run.restart_after = false;
+            run.restart_after = None;
             run.stop_requested = true;
             if let Some(control) = &run.control {
                 let _ = control.send(Control::Stop);
@@ -990,24 +992,7 @@ impl Supervisor {
     /// Port is checked first: if something else listens there, nothing
     /// starts and the outcome says who (Bunode never stops it).
     pub fn start(&self, service_id: ServiceId) -> Result<StartOutcome> {
-        let port = {
-            let state = self.shared.lock();
-            if state
-                .runs
-                .get(&service_id)
-                .is_some_and(|run| run.status.is_live())
-            {
-                return Ok(StartOutcome::Started);
-            }
-            find_service(&state.config, service_id)?.1.port
-        };
-        if let Some(port) = port
-            && let Some(conflict) = self.shared.port_conflict(port)
-        {
-            return Ok(conflict.into());
-        }
-        self.shared.start(service_id)?;
-        Ok(StartOutcome::Started)
+        self.shared.checked_start(service_id)
     }
 
     /// Port conflict › Use :N: starts this one Run with `PORT=N`. The
@@ -1021,6 +1006,18 @@ impl Supervisor {
         Ok(StartOutcome::Started)
     }
 
+    /// State of a single Service, from the same source as the menu bar snapshot.
+    pub fn service_state(&self, id: ServiceId) -> Option<ServiceState> {
+        let state = self.shared.lock();
+        let (p, s) = find_service(&state.config, id).ok()?;
+        Some(service_state(
+            p,
+            s,
+            state.runs.get(&id),
+            state.startup_conflicts.get(&id),
+        ))
+    }
+
     /// Whether something listens on `port`; the port conflict bar goes
     /// away once it doesn't.
     pub fn port_in_use(&self, port: u16) -> bool {
@@ -1031,27 +1028,49 @@ impl Supervisor {
     /// group and all, then a new Run starts. Restarting while a restart is
     /// under way does nothing. A Service that isn't running just starts.
     pub fn restart(&self, service_id: ServiceId) -> Result<()> {
+        self.request_restart(service_id, None)
+    }
+
+    /// Remote callers also need the result of the port check performed
+    /// after the old Run has completely stopped. Dropping the pending
+    /// replies on Stop, Delete or Quit wakes callers without restarting.
+    pub fn restart_with_outcome(
+        &self,
+        service_id: ServiceId,
+    ) -> Result<mpsc::Receiver<std::result::Result<StartOutcome, String>>> {
+        let (tx, rx) = mpsc::channel();
+        self.request_restart(service_id, Some(tx))?;
+        Ok(rx)
+    }
+
+    fn request_restart(&self, service_id: ServiceId, reply: Option<RestartReply>) -> Result<()> {
         let mut state = self.shared.lock();
-        let Some(run) = state.runs.get_mut(&service_id) else {
+        let Some(run) = state
+            .runs
+            .get_mut(&service_id)
+            .filter(|run| run.status.is_live())
+        else {
             drop(state);
+            if let Some(reply) = reply {
+                let outcome = self.start(service_id)?;
+                let _ = reply.send(Ok(outcome));
+                return Ok(());
+            }
             return self.shared.start(service_id);
         };
-        match run.status {
-            RunStatus::Restarting => return Ok(()),
-            _ if run.delete_after => return Ok(()),
-            RunStatus::Starting | RunStatus::Running | RunStatus::Stopping => {
-                if let Some(control) = &run.control {
-                    let _ = control.send(Control::Stop);
-                }
-                run.stop_requested = true;
-                run.restart_after = true;
-                run.status = RunStatus::Restarting;
-            }
-            RunStatus::Stopped | RunStatus::Crashed | RunStatus::Failed => {
-                drop(state);
-                return self.shared.start(service_id);
-            }
+        if run.delete_after || run.quitting {
+            return Ok(());
         }
+        if let Some(waiting) = &mut run.restart_after {
+            waiting.extend(reply);
+            return Ok(());
+        }
+        if let Some(control) = &run.control {
+            let _ = control.send(Control::Stop);
+        }
+        run.stop_requested = true;
+        run.restart_after = Some(reply.into_iter().collect());
+        run.status = RunStatus::Restarting;
         drop(state);
         self.shared.notifier.notify();
         Ok(())
@@ -1063,18 +1082,38 @@ impl Supervisor {
     /// last Run, flushed, for the Console app to follow. `None` before a
     /// Run, or when nothing reached the disk.
     pub fn current_log_file(&self, service_id: ServiceId) -> Option<PathBuf> {
-        let (run_number, file) = {
+        self.run_log_files(service_id, None).1.pop()
+    }
+
+    /// Select the files of one Run atomically, even if a restart occurs
+    /// while the log writer is flushing. None selects the last recorded Run.
+    pub fn run_log_files(
+        &self,
+        service_id: ServiceId,
+        number: Option<u64>,
+    ) -> (Option<u64>, Vec<PathBuf>) {
+        let (number, writer) = {
             let state = self.shared.lock();
-            let run = state.runs.get(&service_id)?;
-            (run.run_number, run.file.clone())
+            let latest = find_service(&state.config, service_id)
+                .ok()
+                .map(|(_, s)| s.runs);
+            let Some(number) = number.or(latest).filter(|n| *n > 0) else {
+                return (None, vec![]);
+            };
+            let writer = state
+                .runs
+                .get(&service_id)
+                .filter(|r| r.run_number == number)
+                .and_then(|r| r.file.clone());
+            (number, writer)
         };
-        if let Some(file) = file {
-            file.flush(Duration::from_secs(2));
+        if let Some(writer) = writer {
+            writer.flush(Duration::from_secs(2));
         }
-        self.shared
-            .log_files
-            .files_of_run(service_id, run_number)
-            .pop()
+        (
+            Some(number),
+            self.shared.log_files.files_of_run(service_id, number),
+        )
     }
 
     /// Stops the Service's Run: SIGTERM to its process group, SIGKILL after
@@ -1099,7 +1138,7 @@ impl Supervisor {
         let _ = sender.send(control);
         run.stop_requested = true;
         // Stopping wins over a pending restart.
-        run.restart_after = false;
+        run.restart_after = None;
         if matches!(
             run.status,
             RunStatus::Starting | RunStatus::Running | RunStatus::Restarting
@@ -1122,6 +1161,27 @@ impl Drop for Supervisor {
 }
 
 impl Shared {
+    fn checked_start(self: &Arc<Self>, service_id: ServiceId) -> Result<StartOutcome> {
+        let port = {
+            let state = self.lock();
+            if state
+                .runs
+                .get(&service_id)
+                .is_some_and(|run| run.status.is_live())
+            {
+                return Ok(StartOutcome::Started);
+            }
+            find_service(&state.config, service_id)?.1.port
+        };
+        if let Some(port) = port
+            && let Some(conflict) = self.port_conflict(port)
+        {
+            return Ok(conflict.into());
+        }
+        self.start(service_id)?;
+        Ok(StartOutcome::Started)
+    }
+
     /// Bunode has just started: starts a Run of every Service that was set
     /// to start with it, once. Each is on its own: one that can't start doesn't
     /// keep the others from starting, and none is tried again.
@@ -1260,7 +1320,7 @@ impl Shared {
                         control: None,
                         last_exit: Some(note),
                         file: Some(log.file.clone()),
-                        restart_after: false,
+                        restart_after: None,
                         delete_after: false,
                         config_changed: false,
                         quitting: false,
@@ -1286,7 +1346,7 @@ impl Shared {
                 control: Some(control),
                 last_exit: None,
                 file: Some(log.file.clone()),
-                restart_after: false,
+                restart_after: None,
                 delete_after: false,
                 config_changed: false,
                 quitting: false,
@@ -1497,8 +1557,15 @@ impl Shared {
         ));
         if delete {
             let _ = self.remove_service(service_id);
-        } else if restart {
-            let _ = self.start(service_id);
+        } else if let Some(replies) = restart {
+            if replies.is_empty() {
+                let _ = self.start(service_id);
+            } else {
+                let outcome = self.checked_start(service_id).map_err(|e| e.to_string());
+                for reply in replies {
+                    let _ = reply.send(outcome.clone());
+                }
+            }
         }
         self.notifier.notify();
     }

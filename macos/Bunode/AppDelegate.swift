@@ -24,6 +24,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             dataDirectory: AppModel.defaultDataDirectory,
             diagnostics: AppModel.defaultDiagnosticsDirectory
         )
+        if let problem = model.core.enableControl(directory: nil) {
+            NSLog("Bunode control unavailable: %@", problem)
+        }
         self.model = model
         settingsWindow = SettingsWindowController(model: model)
         statusItem = StatusItemController(
