@@ -32,9 +32,11 @@ if command -v rustup >/dev/null; then
   done
 fi
 
+BUNODE_BUILD_VERSION=$(scripts/version.sh)
+export BUNODE_BUILD_VERSION
 for target in "${TARGETS[@]}"; do
   cargo build --package bunode-ffi --lib --package bunode-runner --bin bunode-runner \
-    --release --target "$target"
+    --package bunode-control --bin bunode --release --target "$target"
 done
 
 rm -rf "$OUT" "$XCFRAMEWORK"
@@ -72,4 +74,8 @@ lipo -create \
 # Only the arm64 slice comes out of the linker signed.
 codesign --force --sign - "$RUNNER"
 
-echo "Built $XCFRAMEWORK, $OUT/swift/bunode_ffi.swift and $RUNNER"
+mkdir -p build/cli
+lipo -create target/{aarch64,x86_64}-apple-darwin/release/bunode -output build/cli/bunode
+codesign --force --sign - build/cli/bunode
+
+echo "Built build/cli/bunode, $XCFRAMEWORK, $OUT/swift/bunode_ffi.swift and $RUNNER"

@@ -1,0 +1,26 @@
+[package]
+name = "bunode-control"
+description = "Local CLI and MCP control of the Bunode menu bar app."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "bunode"
+path = "src/main.rs"
+
+[dependencies]
+bunode-core.workspace = true
+clap = { version = "4", default-features = false, features = ["std", "help", "usage", "error-context", "derive"] }
+nix = { version = "0.31", features = ["user", "fs", "poll"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

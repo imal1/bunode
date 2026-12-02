@@ -19,11 +19,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard !Self.isRunningTests else { return }
+        // An older copy may be running without a control socket. Opening
+        // this copy must never start a second Supervisor over its Run records.
+        if CommandLine.arguments.contains("--bunode-control-launch"),
+           let identifier = Bundle.main.bundleIdentifier,
+           NSRunningApplication.runningApplications(withBundleIdentifier: identifier).contains(where: {
+               $0.processIdentifier != ProcessInfo.processInfo.processIdentifier && !$0.isTerminated
+           }) {
+            NSApp.terminate(nil)
+            return
+        }
         NSApp.mainMenu = MainMenu.make()
         let model = AppModel(
             dataDirectory: AppModel.defaultDataDirectory,
             diagnostics: AppModel.defaultDiagnosticsDirectory
         )
+        if let problem = model.core.enableControl(directory: nil) {
+            NSLog("Bunode control unavailable: %@", problem)
+        }
         self.model = model
         settingsWindow = SettingsWindowController(model: model)
         statusItem = StatusItemController(

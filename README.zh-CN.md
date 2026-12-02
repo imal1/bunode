@@ -78,6 +78,22 @@
 4. **添加服务**：打开菜单栏 Popover，点 **添加服务**，选一个脚本，比如 `dev`。
 5. **启动**：鼠标移到该行，点 ▶。服务开始监听后端口会自动显示。
 
+## CLI 和 MCP
+
+终端和本机 MCP 客户端共用 App 随附的可执行文件。Bunode 安装到“应用程序”后，可把它加入终端的 PATH：
+
+```sh
+export PATH="/Applications/Bunode.app/Contents/Helpers:$PATH"
+bunode projects
+bunode services --project 商城
+bunode start web --project 商城
+bunode logs web --project 商城 --lines 100
+```
+
+命令返回 JSON。在已登记项目的目录或子目录内可以省略 `--project`。项目重名时使用绝对目录；服务重名时用服务列表里的编号，以 `id:编号` 指定。`status`、`restart` 和 `stop` 使用相同的目标参数。启动和重启会在新运行开始后观察最多 5 秒，返回实际状态和监听端口。日志默认取最近一次运行的末尾 50 行。
+
+在本机 stdio MCP 客户端中，将 **command** 设为 `/Applications/Bunode.app/Contents/Helpers/bunode`，**args** 设为 `["mcp"]`。客户端可以列出项目，再显式指定项目操作服务。两个入口都会按需在后台打开 Bunode；断开客户端后，服务仍可从菜单栏接手，退出 Bunode 时停止。
+
 ## 常见问题
 
 <details>

@@ -32,6 +32,14 @@ targets:
       - path: ../build/ffi/swift
         name: Generated
         group: Bunode
+      # Separate from Contents/MacOS/Bunode on case-insensitive volumes.
+      - path: ../build/cli/bunode
+        group: Bunode
+        buildPhase:
+          copyFiles:
+            destination: wrapper
+            subpath: Contents/Helpers
+        attributes: [CodeSignOnCopy]
       # The per-Run helper (ADR-0003), next to the app's executable.
       - path: ../build/runner/bunode-runner
         group: Bunode
