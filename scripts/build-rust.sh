@@ -32,6 +32,8 @@ if command -v rustup >/dev/null; then
   done
 fi
 
+BUNODE_BUILD_VERSION=$(scripts/version.sh)
+export BUNODE_BUILD_VERSION
 for target in "${TARGETS[@]}"; do
   cargo build --package bunode-ffi --lib --package bunode-runner --bin bunode-runner \
     --package bunode-control --bin bunode --release --target "$target"

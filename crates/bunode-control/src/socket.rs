@@ -128,6 +128,34 @@ fn handle(stream: UnixStream, core: &Supervisor) -> io::Result<()> {
     out.flush()
 }
 
+/// Launch the specific app that shipped this helper, including when the
+/// executable was found through a symlink on PATH.
+pub fn open_host(helper: &Path) -> io::Result<()> {
+    let helper = helper.canonicalize()?;
+    let app = helper
+        .ancestors()
+        .nth(3)
+        .filter(|app| {
+            app.extension().is_some_and(|ext| ext == "app")
+                && helper.starts_with(app.join("Contents/Helpers"))
+        })
+        .ok_or_else(|| io::Error::other("Use the bunode helper installed inside Bunode.app"))?;
+    let status = std::process::Command::new("/usr/bin/open")
+        .args(["-g", "-j"])
+        .arg(app)
+        .args(["--args", "--bunode-control-launch"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(io::Error::other(
+            "Could not open the app containing this helper",
+        ))
+    }
+}
+
 pub fn connect_or_launch(
     dir: &Path,
     launch: impl FnOnce() -> io::Result<()>,

@@ -66,7 +66,7 @@ fn project(p: &ProjectState) -> Value {
 }
 
 fn service(s: &ServiceState) -> Value {
-    json!({"id":s.id, "project_id":s.project_id, "name":s.name, "display_name":s.display_name,
+    json!({"id":s.id, "project_id":s.project_id, "name":s.name, "folder":s.folder, "display_name":s.display_name,
         "status":s.status, "ports":s.live_ports, "run":s.run_number,
         "ended_by":s.ended_by, "exit":s.last_exit.as_ref().map(ToString::to_string)})
 }
@@ -91,10 +91,17 @@ fn select_project<'a>(
                 )
             });
     };
-    let matches: Vec<_> = projects
-        .iter()
-        .filter(|p| p.path == *selector || p.name == *selector)
-        .collect();
+    let path = Path::new(selector);
+    if path.is_absolute() {
+        let resolved = path.canonicalize().ok();
+        if let Some(p) = projects
+            .iter()
+            .find(|p| p.path == *selector || resolved.as_deref() == Some(Path::new(&p.path)))
+        {
+            return Ok(p);
+        }
+    }
+    let matches: Vec<_> = projects.iter().filter(|p| p.name == *selector).collect();
     match matches.as_slice() {
         [p] => Ok(*p),
         [] => Err(failure(
@@ -165,12 +172,7 @@ fn dispatch(core: &Supervisor, request: Request) -> Result<Value, Value> {
         }
         Action::Start(ref target) | Action::Stop(ref target) | Action::Restart(ref target) => {
             let id = select_service(p, &target.service)?.id;
-            control_run(
-                core,
-                id,
-                &request.action,
-                snapshot.settings.force_stop_after_secs,
-            )
+            control_run(core, id, &request.action)
         }
         Action::Logs { target, lines } => {
             let s = select_service(p, &target.service)?;
@@ -191,20 +193,22 @@ fn logs(
     Ok(json!({"service_id":service_id,"run":run,"lines":lines}))
 }
 
-fn control_run(
-    core: &Supervisor,
-    id: u64,
-    action: &Action,
-    stop_seconds: u32,
-) -> Result<Value, Value> {
-    use bunode_core::StartOutcome;
+fn control_run(core: &Supervisor, id: u64, action: &Action) -> Result<Value, Value> {
+    use bunode_core::{FORCE_STOP_CHOICES, supervisor::RunStart};
     use std::time::{Duration, Instant};
 
+    if !core.wait_for_startup(Duration::from_secs(15)) {
+        return Err(failure(
+            "app_starting",
+            "Bunode is still preparing its services. Retry shortly.",
+        ));
+    }
     let stopping = matches!(action, Action::Stop(_));
-    let stop_wait = Duration::from_secs(u64::from(stop_seconds) + 5);
+    // A live Run keeps the timeout it was launched with even if Settings changes.
+    let stop_wait = Duration::from_secs(u64::from(*FORCE_STOP_CHOICES.last().unwrap()) + 5);
     let control_error = |e| failure("control_failed", e);
     let outcome = match action {
-        Action::Start(_) => Some(core.start(id).map_err(control_error)?),
+        Action::Start(_) => Some(core.start_run(id).map_err(control_error)?),
         Action::Restart(_) => {
             let pending = core.restart_with_outcome(id).map_err(control_error)?;
             Some(
@@ -214,17 +218,18 @@ fn control_run(
                     .map_err(|e| failure("control_failed", e))?,
             )
         }
-        Action::Stop(_) => {
-            core.stop(id);
-            None
-        }
+        Action::Stop(_) => core.stop_run(id).map(RunStart::Run),
         _ => unreachable!(),
     };
-    if let Some(StartOutcome::PortInUse { port, owner, .. }) = outcome {
-        return Err(
-            json!({"error":{"code":"port_conflict","message":"Service port is in use.","port":port,"owner":owner}}),
-        );
-    }
+    let number = match outcome {
+        Some(RunStart::Run(number)) => Some(number),
+        None => None,
+        Some(RunStart::Conflict(conflict)) => {
+            return Err(json!({"error":{
+            "code":"port_conflict", "message":"Service port is in use.",
+            "port":conflict.port, "owner":conflict.owner}}));
+        }
+    };
     let deadline = Instant::now()
         + if stopping {
             stop_wait
@@ -235,13 +240,39 @@ fn control_run(
         let s = core
             .service_state(id)
             .ok_or_else(|| failure("unknown_service", "Service was removed."))?;
+        if s.run_number != number {
+            return Err(
+                json!({"error":{"code":"run_replaced","message":"Another operation started a newer Run."},
+                "service_id":id,"run":number,"current_run":s.run_number}),
+            );
+        }
         if !s.status.is_live()
             || (!stopping && !s.live_ports.is_empty())
             || Instant::now() >= deadline
         {
             let mut result = json!({"service":service(&s)});
             if !stopping && !s.status.is_live() && s.run_number.is_some() {
-                result["lines"] = logs(core, id, s.run_number, 50)?["lines"].take();
+                match logs(core, id, s.run_number, 50) {
+                    Ok(mut logs) => result["lines"] = logs["lines"].take(),
+                    Err(mut problem) => result["log_error"] = problem["error"].take(),
+                }
+                if matches!(
+                    s.status,
+                    bunode_core::RunStatus::Failed | bunode_core::RunStatus::Crashed
+                ) {
+                    result["error"] = failure(
+                        "run_failed",
+                        s.last_exit
+                            .map(|e| e.to_string())
+                            .unwrap_or_else(|| "Run failed".into()),
+                    )["error"]
+                        .take();
+                }
+            }
+            if stopping && s.status.is_live() {
+                result["error"] = failure("stop_incomplete", "The Run has not finished stopping.")
+                    ["error"]
+                    .take();
             }
             return Ok(result);
         }

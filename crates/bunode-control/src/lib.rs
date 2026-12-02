@@ -4,4 +4,4 @@ mod socket;
 mod tail;
 
 pub use commands::{Action, Request, failure};
-pub use socket::{Server, connect_or_launch, default_directory, send};
+pub use socket::{Server, connect_or_launch, default_directory, open_host, send};

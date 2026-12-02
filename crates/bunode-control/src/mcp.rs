@@ -1,10 +1,11 @@
-//! MCP 2025-11-25, newline-delimited JSON-RPC over stdio.
+//! MCP tool calls over stdio, with per-request discovery or the older initialize handshake.
 use bunode_control::{Action, Request};
 use clap::{Command, Subcommand};
 use serde_json::{Value, json};
 use std::io::{self, BufRead, Write};
 
-const VERSION: &str = "2025-11-25";
+const MODERN: &str = "2026-07-28";
+const LEGACY: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
 /// Derive tool names, arguments and descriptions from the CLI so the two
 /// entry points expose the same operations. MCP never inherits a project.
@@ -64,6 +65,59 @@ fn tool_call(params: &Value, tools: &[Value]) -> Result<Value, Value> {
     )
 }
 
+fn dispatch(
+    method: &str,
+    params: &Value,
+    tools: &[Value],
+    initialized: &mut bool,
+) -> Result<Value, Value> {
+    let version = params["_meta"].get("io.modelcontextprotocol/protocolVersion");
+    let modern = version.is_some();
+    let server = || json!({"name":"bunode", "version":option_env!("BUNODE_BUILD_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))});
+    let versions = || {
+        std::iter::once(MODERN)
+            .chain(LEGACY.iter().copied())
+            .collect::<Vec<_>>()
+    };
+    if let Some(requested) = version
+        && requested != MODERN
+    {
+        return Err(
+            json!({"code":-32022,"message":"Unsupported protocol version",
+            "data":{"supported":versions(),"requested":requested}}),
+        );
+    }
+    let mut result = match method {
+        "server/discover" if modern => {
+            json!({"supportedVersions":versions(),"capabilities":{"tools":{}},
+            "_meta":{"io.modelcontextprotocol/serverInfo":server()}})
+        }
+        "initialize" if !modern => {
+            let requested = params["protocolVersion"]
+                .as_str()
+                .ok_or_else(|| error(-32602, "Missing protocolVersion"))?;
+            let version = if LEGACY.contains(&requested) {
+                requested
+            } else {
+                LEGACY[0]
+            };
+            *initialized = true;
+            json!({"protocolVersion":version,"capabilities":{"tools":{}},"serverInfo":server()})
+        }
+        "ping" => json!({}),
+        "tools/list" | "tools/call" if !modern && !*initialized => {
+            return Err(error(-32600, "Initialize first"));
+        }
+        "tools/list" => json!({"tools":tools}),
+        "tools/call" => tool_call(params, tools)?,
+        _ => return Err(error(-32601, "Method not found")),
+    };
+    if modern {
+        result["resultType"] = "complete".into();
+    }
+    Ok(result)
+}
+
 pub(super) fn serve() -> io::Result<()> {
     let stdin = io::stdin().lock();
     let mut stdout = io::stdout().lock();
@@ -73,44 +127,22 @@ pub(super) fn serve() -> io::Result<()> {
         let message: Result<Value, _> = serde_json::from_str(&line?);
         let (id, reply) = match message {
             Err(e) => (Value::Null, Err(error(-32700, e))),
-            Ok(msg) if msg["jsonrpc"] != "2.0" || !msg["method"].is_string() => {
-                (Value::Null, Err(error(-32600, "Invalid JSON-RPC request")))
-            }
-            Ok(msg) => {
-                let Some(id) = msg.get("id") else { continue };
-                if !id.is_string() && !id.is_i64() && !id.is_u64() {
-                    writeln!(
-                        stdout,
-                        "{}",
-                        json!({"jsonrpc":"2.0","id":null,"error":error(-32600,"Invalid request id")})
-                    )?;
-                    stdout.flush()?;
-                    continue;
+            Ok(msg) => match (
+                msg["jsonrpc"].as_str(),
+                msg["method"].as_str(),
+                msg.get("id"),
+            ) {
+                (Some("2.0"), Some(_), None) => continue,
+                (Some("2.0"), Some(method), Some(id))
+                    if id.is_string() || id.is_i64() || id.is_u64() =>
+                {
+                    (
+                        id.clone(),
+                        dispatch(method, &msg["params"], &tools, &mut initialized),
+                    )
                 }
-                let params = &msg["params"];
-                let reply = match msg["method"].as_str() {
-                    Some("initialize") if params["protocolVersion"].is_string() => {
-                        initialized = true;
-                        let version = match params["protocolVersion"].as_str() {
-                            Some(v @ ("2025-06-18" | "2025-03-26" | "2024-11-05")) => v,
-                            _ => VERSION,
-                        };
-                        Ok(
-                            json!({"protocolVersion":version,"capabilities":{"tools":{}},
-                            "serverInfo":{"name":"bunode","version":env!("CARGO_PKG_VERSION")}}),
-                        )
-                    }
-                    Some("initialize") => Err(error(-32602, "Missing protocolVersion")),
-                    Some("ping") => Ok(json!({})),
-                    Some("tools/list" | "tools/call") if !initialized => {
-                        Err(error(-32600, "Initialize first"))
-                    }
-                    Some("tools/list") => Ok(json!({"tools":tools})),
-                    Some("tools/call") => tool_call(params, &tools),
-                    _ => Err(error(-32601, "Method not found")),
-                };
-                (id.clone(), reply)
-            }
+                _ => (Value::Null, Err(error(-32600, "Invalid JSON-RPC request"))),
+            },
         };
         let mut frame = json!({"jsonrpc":"2.0","id":id});
         match reply {

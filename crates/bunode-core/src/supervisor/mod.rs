@@ -88,6 +88,7 @@ impl SupervisorOptions {
 }
 
 pub struct Supervisor {
+    startup: tokio::sync::watch::Receiver<bool>,
     shared: Arc<Shared>,
     runtime: tokio::runtime::Runtime,
 }
@@ -152,7 +153,14 @@ struct EnvironmentInfo {
     tools_lookup: u64,
 }
 
-type RestartReply = mpsc::Sender<std::result::Result<StartOutcome, String>>;
+/// The Run accepted by a control operation, or the conflict that prevented it.
+#[derive(Clone)]
+pub enum RunStart {
+    Run(u64),
+    Conflict(PortConflict),
+}
+
+type RestartReply = mpsc::Sender<std::result::Result<RunStart, String>>;
 
 struct RunEntry {
     run_number: u64,
@@ -248,7 +256,9 @@ impl Supervisor {
         let records = RunRecords::new(&options.data_dir);
         let leftover = records.load();
         records.save();
+        let (ready, startup) = tokio::sync::watch::channel(false);
         let supervisor = Supervisor {
+            startup,
             shared: Arc::new(Shared {
                 store,
                 state: Mutex::new(State {
@@ -316,11 +326,27 @@ impl Supervisor {
                 let _ = environment.await;
             }
             let _ = tokio::task::spawn_blocking(move || shared.start_with_bunode(&chosen)).await;
+            ready.send_replace(true);
         });
         supervisor
     }
 
     // MARK: - Discovered Processes
+
+    /// An external control request can be the very thing that opened Bunode.
+    /// Wait until cleanup, the login environment and login-started Services
+    /// have settled before changing a Run.
+    pub fn wait_for_startup(&self, timeout: Duration) -> bool {
+        let mut startup = self.startup.clone();
+        if *startup.borrow() {
+            return true;
+        }
+        self.runtime.block_on(async {
+            tokio::time::timeout(timeout, startup.wait_for(|ready| *ready))
+                .await
+                .is_ok_and(|ready| ready.is_ok())
+        })
+    }
 
     /// Looks for other Node and Bun processes now, not in a few seconds.
     pub fn rescan(&self) {
@@ -992,6 +1018,13 @@ impl Supervisor {
     /// Port is checked first: if something else listens there, nothing
     /// starts and the outcome says who (Bunode never stops it).
     pub fn start(&self, service_id: ServiceId) -> Result<StartOutcome> {
+        Ok(match self.start_run(service_id)? {
+            RunStart::Run(_) => StartOutcome::Started,
+            RunStart::Conflict(conflict) => conflict.into(),
+        })
+    }
+
+    pub fn start_run(&self, service_id: ServiceId) -> Result<RunStart> {
         self.shared.checked_start(service_id)
     }
 
@@ -1037,7 +1070,7 @@ impl Supervisor {
     pub fn restart_with_outcome(
         &self,
         service_id: ServiceId,
-    ) -> Result<mpsc::Receiver<std::result::Result<StartOutcome, String>>> {
+    ) -> Result<mpsc::Receiver<std::result::Result<RunStart, String>>> {
         let (tx, rx) = mpsc::channel();
         self.request_restart(service_id, Some(tx))?;
         Ok(rx)
@@ -1052,11 +1085,11 @@ impl Supervisor {
         else {
             drop(state);
             if let Some(reply) = reply {
-                let outcome = self.start(service_id)?;
+                let outcome = self.start_run(service_id)?;
                 let _ = reply.send(Ok(outcome));
                 return Ok(());
             }
-            return self.shared.start(service_id);
+            return self.shared.start(service_id).map(|_| ());
         };
         if run.delete_after || run.quitting {
             return Ok(());
@@ -1122,18 +1155,21 @@ impl Supervisor {
         self.control(service_id, Control::Stop);
     }
 
+    pub fn stop_run(&self, service_id: ServiceId) -> Option<u64> {
+        self.control(service_id, Control::Stop)
+    }
+
     /// Force-kills the Service's Run (SIGKILL to the whole group).
     pub fn force_kill(&self, service_id: ServiceId) {
         self.control(service_id, Control::Kill);
     }
 
-    fn control(&self, service_id: ServiceId, control: Control) {
+    fn control(&self, service_id: ServiceId, control: Control) -> Option<u64> {
         let mut state = self.shared.lock();
-        let Some(run) = state.runs.get_mut(&service_id) else {
-            return;
-        };
+        let run = state.runs.get_mut(&service_id)?;
+        let number = run.run_number;
         let Some(sender) = run.control.as_ref() else {
-            return;
+            return Some(number);
         };
         let _ = sender.send(control);
         run.stop_requested = true;
@@ -1147,6 +1183,7 @@ impl Supervisor {
         }
         drop(state);
         self.shared.notifier.notify();
+        Some(number)
     }
 }
 
@@ -1161,25 +1198,29 @@ impl Drop for Supervisor {
 }
 
 impl Shared {
-    fn checked_start(self: &Arc<Self>, service_id: ServiceId) -> Result<StartOutcome> {
+    fn checked_start(self: &Arc<Self>, service_id: ServiceId) -> Result<RunStart> {
         let port = {
             let state = self.lock();
-            if state
-                .runs
-                .get(&service_id)
-                .is_some_and(|run| run.status.is_live())
-            {
-                return Ok(StartOutcome::Started);
+            if let Some(run) = state.runs.get(&service_id).filter(|r| r.status.is_live()) {
+                return Ok(RunStart::Run(run.run_number));
             }
             find_service(&state.config, service_id)?.1.port
         };
         if let Some(port) = port
             && let Some(conflict) = self.port_conflict(port)
         {
-            return Ok(conflict.into());
+            // Another client may have started this very Service during the scan.
+            if let Some(run) = self
+                .lock()
+                .runs
+                .get(&service_id)
+                .filter(|r| r.status.is_live())
+            {
+                return Ok(RunStart::Run(run.run_number));
+            }
+            return Ok(RunStart::Conflict(conflict));
         }
-        self.start(service_id)?;
-        Ok(StartOutcome::Started)
+        self.start(service_id).map(RunStart::Run)
     }
 
     /// Bunode has just started: starts a Run of every Service that was set
@@ -1261,14 +1302,10 @@ impl Shared {
     }
 
     /// Starts a Run of the Service, unless one is already live.
-    fn start(self: &Arc<Self>, service_id: ServiceId) -> Result<()> {
+    fn start(self: &Arc<Self>, service_id: ServiceId) -> Result<u64> {
         let mut state = self.lock();
-        if state
-            .runs
-            .get(&service_id)
-            .is_some_and(|run| run.status.is_live())
-        {
-            return Ok(());
+        if let Some(run) = state.runs.get(&service_id).filter(|r| r.status.is_live()) {
+            return Ok(run.run_number);
         }
         let port_override = state.port_overrides.remove(&service_id);
         state.startup_conflicts.remove(&service_id);
@@ -1331,7 +1368,7 @@ impl Shared {
                 );
                 drop(state);
                 self.notifier.notify();
-                return Ok(());
+                return Ok(run_number);
             }
         };
 
@@ -1369,9 +1406,11 @@ impl Shared {
                 control_rx,
             )
             .await;
-            shared.finish(service_id, run_number, outcome);
+            let _ =
+                tokio::task::spawn_blocking(move || shared.finish(service_id, run_number, outcome))
+                    .await;
         });
-        Ok(())
+        Ok(run_number)
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {

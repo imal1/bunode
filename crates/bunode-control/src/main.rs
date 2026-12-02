@@ -1,12 +1,10 @@
 mod mcp;
-use bunode_control::{Action, Request, connect_or_launch, default_directory, failure, send};
+use bunode_control::{
+    Action, Request, connect_or_launch, default_directory, failure, open_host, send,
+};
 use clap::{Parser, Subcommand};
 use serde_json::Value;
-use std::{
-    env, io,
-    path::PathBuf,
-    process::{Command, ExitCode},
-};
+use std::{env, io, path::PathBuf, process::ExitCode};
 
 #[derive(Parser)]
 #[command(
@@ -35,14 +33,7 @@ fn call(request: Request) -> Value {
                 "No Bunode instance at the specified control directory",
             ));
         }
-        let status = Command::new("/usr/bin/open")
-            .args(["-gj", "-b", "io.github.imal1.Bunode"])
-            .status()?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err(io::Error::other("Could not open Bunode.app"))
-        }
+        open_host(&env::current_exe()?)
     })
     .and_then(|stream| send(stream, &request));
     result.unwrap_or_else(|e| failure("app_unavailable", e))
