@@ -262,6 +262,7 @@ fn cold_connection_launches_once_and_waits_until_ready() {
     .unwrap();
     let _server = start.unwrap().join().unwrap();
     let projects = Request {
+        mcp: Some(false),
         cwd: None,
         action: Action::Projects,
     };
@@ -369,6 +370,7 @@ exec ./host-tests --exact launch_services_connects_to_the_app_that_shipped_the_h
     let reply = send(
         stream,
         &Request {
+            mcp: Some(false),
             cwd: None,
             action: Action::Projects,
         },
@@ -428,4 +430,31 @@ fn ambiguous_names_return_actionable_candidates_without_starting_a_run() {
             .flat_map(|p| &p.services)
             .all(|s| s.run_number.is_none())
     );
+}
+
+#[test]
+fn mcp_switch_only_gates_mcp_calls() {
+    use bunode_control::{Action, Request, connect_or_launch, send};
+    let dir = TempDir::new_in("/tmp").unwrap();
+    let socket = dir.path().join("control");
+    let core = supervisor(dir.path());
+    let _server = Server::bind(&socket, core.clone()).unwrap();
+    let request = || {
+        let stream = connect_or_launch(&socket, || panic!("already running")).unwrap();
+        send(
+            stream,
+            &Request {
+                action: Action::Projects,
+                cwd: None,
+                mcp: Some(true),
+            },
+        )
+        .unwrap()
+    };
+    assert!(request()["projects"].is_array());
+    core.set_mcp_enabled(false).unwrap();
+    assert_eq!(request()["error"]["code"], "mcp_disabled");
+    assert!(cli(&socket, dir.path(), &["projects"])["projects"].is_array());
+    core.set_mcp_enabled(true).unwrap();
+    assert!(request()["projects"].is_array());
 }

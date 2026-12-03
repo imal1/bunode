@@ -551,6 +551,7 @@ impl Supervisor {
                 .collect(),
             settings: SettingsState {
                 show_running_count: state.config.settings.show_running_count,
+                mcp_enabled: state.config.settings.mcp_enabled,
                 list_layout: state.config.settings.list_layout,
                 show_agent_servers: state.config.settings.show_agent_servers,
                 force_stop_after_secs: state.config.settings.force_stop_after_secs,
@@ -718,6 +719,10 @@ impl Supervisor {
         drop(state);
         self.shared.notifier.notify();
         Ok(added)
+    }
+
+    pub fn set_mcp_enabled(&self, enabled: bool) -> Result<()> {
+        self.update_settings(|settings| settings.mcp_enabled = enabled)
     }
 
     /// General › Show running count.

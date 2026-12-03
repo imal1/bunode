@@ -53,6 +53,9 @@ fn default_lines() -> usize {
 
 #[derive(Serialize, Deserialize)]
 pub struct Request {
+    /// Older helpers sent a working directory only for CLI requests.
+    #[serde(default)]
+    pub mcp: Option<bool>,
     pub cwd: Option<PathBuf>,
     pub action: Action,
 }
@@ -149,6 +152,12 @@ pub(crate) fn execute(core: &Supervisor, request: Request) -> Value {
 
 fn dispatch(core: &Supervisor, request: Request) -> Result<Value, Value> {
     let snapshot = core.snapshot();
+    if request.mcp.unwrap_or(request.cwd.is_none()) && !snapshot.settings.mcp_enabled {
+        return Err(failure(
+            "mcp_disabled",
+            "MCP is turned off in Bunode Settings.",
+        ));
+    }
     let scope = match &request.action {
         Action::Projects => {
             return Ok(

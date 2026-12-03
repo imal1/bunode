@@ -5,6 +5,8 @@
 //! boundary unchanged are re-declared with `#[uniffi::remote]`, which must
 //! list the same fields as the core definition.
 
+mod agent_config;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -204,6 +206,7 @@ pub enum RunStatus {
 #[uniffi::remote(Record)]
 pub struct SettingsState {
     pub show_running_count: bool,
+    pub mcp_enabled: bool,
     pub list_layout: ListLayout,
     pub show_agent_servers: bool,
     pub force_stop_after_secs: u32,
@@ -550,6 +553,10 @@ impl BunodeCore {
     /// Force-kills the Service's Run.
     pub fn force_kill(&self, service_id: u64) {
         self.supervisor.force_kill(service_id);
+    }
+
+    pub fn set_mcp_enabled(&self, enabled: bool) -> Result<(), CoreError> {
+        Ok(self.supervisor.set_mcp_enabled(enabled)?)
     }
 
     /// General › Show running count.

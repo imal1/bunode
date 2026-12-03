@@ -1,6 +1,176 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "%@\nCurrent: %@\nNew: %@ mcp": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@\n当前命令：%@\n新命令：%@ mcp"
+          }
+        }
+      }
+    },
+    "Allow agents to control Bunode services.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允许 Agent 控制 Bunode 服务。"
+          }
+        }
+      }
+    },
+    "Already imported into %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已导入到 %@，配置一致。"
+          }
+        }
+      }
+    },
+    "Choose agents in the Magpie Library after importing.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入后可在 Magpie Library 中选择要分发的 Agent。"
+          }
+        }
+      }
+    },
+    "Configuration changed. Try importing again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置已发生变化，请重新导入。"
+          }
+        }
+      }
+    },
+    "Configuration copied.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置已复制。"
+          }
+        }
+      }
+    },
+    "Copy generic configuration": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制通用配置"
+          }
+        }
+      }
+    },
+    "Enable MCP": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启用 MCP"
+          }
+        }
+      }
+    },
+    "Import": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入"
+          }
+        }
+      }
+    },
+    "Import into an agent": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入到 Agent"
+          }
+        }
+      }
+    },
+    "Imported": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已导入"
+          }
+        }
+      }
+    },
+    "Imported into %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已导入到 %@。"
+          }
+        }
+      }
+    },
+    "Install Magpie to import into its Library.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装 Magpie 后即可导入到 Library。"
+          }
+        }
+      }
+    },
+    "MCP": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MCP"
+          }
+        }
+      }
+    },
+    "Replace": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "替换"
+          }
+        }
+      }
+    },
+    "Replace the existing bunode configuration?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "替换已有的 bunode 配置？"
+          }
+        }
+      }
+    },
+    "Restart Claude Desktop to load Bunode.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重启 Claude Desktop 即可加载 Bunode。"
+          }
+        }
+      }
+    },
     "%@ couldn't be read (%@). Bunode started with no Projects.": {
       "localizations": {
         "zh-Hans": {

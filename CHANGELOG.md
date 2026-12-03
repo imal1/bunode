@@ -6,6 +6,10 @@ To release: `scripts/version.sh --release` turns **Unreleased** into a dated sec
 
 ## [Unreleased]
 
+### Added
+
+- Settings › MCP lets you enable agent access, register Bunode with individual clients (including Magpie), and copy its stdio configuration.
+
 ## [0.1.83] - 2026-12-02
 
 ### Added

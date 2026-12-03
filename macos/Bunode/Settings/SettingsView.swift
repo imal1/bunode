@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case general, projects, advanced
+    case general, projects, mcp, advanced
 
     var id: Self { self }
 
@@ -10,6 +10,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .general: "General"
         case .projects: "Projects"
+        case .mcp: "MCP"
         case .advanced: "Advanced"
         }
     }
@@ -18,6 +19,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .general: "gearshape"
         case .projects: "folder"
+        case .mcp: "point.3.connected.trianglepath.dotted"
         case .advanced: "slider.horizontal.3"
         }
     }
@@ -34,7 +36,7 @@ final class SettingsNavigation {
 }
 
 /// The Settings window's content (design-handoff §2.3): a sidebar with
-/// General, Projects and Advanced, and the selected pane.
+/// the available panes and the selected pane.
 struct SettingsView: View {
     let model: AppModel
     @Bindable var navigation: SettingsNavigation
@@ -70,6 +72,8 @@ struct SettingsView: View {
                 GeneralPane(model: model, loginItem: loginItem)
             case .projects:
                 ProjectsPane(model: model, navigation: navigation, toaster: toaster)
+            case .mcp:
+                MCPPane(model: model, toaster: toaster)
             case .advanced:
                 AdvancedPane(model: model, toaster: toaster)
             }

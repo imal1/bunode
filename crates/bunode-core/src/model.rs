@@ -99,6 +99,7 @@ pub struct Service {
 pub struct Settings {
     /// General › Show running count.
     pub show_running_count: bool,
+    pub mcp_enabled: bool,
     /// General › List.
     pub list_layout: ListLayout,
     /// Projects › Show dev servers started by agents (Agent Servers).
@@ -117,6 +118,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             show_running_count: true,
+            mcp_enabled: true,
             list_layout: ListLayout::Flat,
             show_agent_servers: true,
             force_stop_after_secs: 5,

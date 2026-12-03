@@ -53,6 +53,7 @@ fn main() -> ExitCode {
         }
     };
     let result = call(Request {
+        mcp: Some(false),
         action,
         cwd: env::current_dir().ok(),
     });

@@ -250,6 +250,7 @@ impl RunStatus {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SettingsState {
     pub show_running_count: bool,
+    pub mcp_enabled: bool,
     pub list_layout: ListLayout,
     pub show_agent_servers: bool,
     pub force_stop_after_secs: u32,

@@ -58,7 +58,11 @@ fn tool_call(params: &Value, tools: &[Value]) -> Result<Value, Value> {
     }
     object.insert("action".into(), name.clone());
     let action = serde_json::from_value(args).map_err(|e| error(-32602, e))?;
-    let result = super::call(Request { action, cwd: None });
+    let result = super::call(Request {
+        action,
+        cwd: None,
+        mcp: Some(true),
+    });
     Ok(
         json!({"isError":result.get("error").is_some(),"content":[{"type":"text","text":result.to_string()}],
         "structuredContent":result}),
