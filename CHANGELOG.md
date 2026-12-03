@@ -6,6 +6,8 @@ To release: `scripts/version.sh --release` turns **Unreleased** into a dated sec
 
 ## [Unreleased]
 
+## [0.1.85] - 2026-12-03
+
 ### Added
 
 - Settings › MCP lets you enable agent access, register Bunode with individual clients (including Magpie), and copy its stdio configuration.
@@ -54,7 +56,8 @@ The first release.
 - App icon in light and dark.
 - The app menu bar, with About Bunode, while the Settings window is open.
 
-[Unreleased]: https://github.com/imal1/bunode/compare/v0.1.83...HEAD
+[Unreleased]: https://github.com/imal1/bunode/compare/v0.1.85...HEAD
+[0.1.85]: https://github.com/imal1/bunode/releases/tag/v0.1.85
 [0.1.83]: https://github.com/imal1/bunode/releases/tag/v0.1.83
 [0.1.1]: https://github.com/imal1/bunode/releases/tag/v0.1.1
 [0.1.0]: https://github.com/imal1/bunode/releases/tag/v0.1.0
